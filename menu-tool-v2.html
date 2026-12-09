@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>奶茶店菜单小工具 v2 · AI 版</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #ffffff; color: #333; }
+  header { background: #fff; padding: 14px 16px; border-bottom: 1px solid #e5e5e5; position: sticky; top: 0; z-index: 10; }
+  header h1 { font-size: 18px; margin: 0 0 4px; }
+  header p { font-size: 12px; color: #666; margin: 0; }
+  main { max-width: 560px; margin: 0 auto; padding: 12px 12px 40px; }
+  section { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  section h2 { font-size: 15px; margin: 0 0 10px; }
+  label { display: block; font-size: 13px; color: #666; margin: 8px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; font-size: 15px; border: 1px solid #ddd; border-radius: 8px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; min-width: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: #666; font-weight: normal; font-size: 12px; padding: 4px 2px; border-bottom: 1px solid #eee; }
+  td { padding: 4px 2px; border-bottom: 1px solid #f2f2f2; vertical-align: middle; }
+  td input { padding: 7px 6px; font-size: 14px; }
+  td .del { background: none; border: none; color: #c00; font-size: 18px; padding: 4px 6px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { flex: 1; min-width: 120px; padding: 11px; font-size: 15px; border-radius: 10px; border: 1px solid #ddd; background: #fff; }
+  button.primary { background: #2f6b4f; color: #fff; border-color: #2f6b4f; }
+  button.ai { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+  button:disabled { opacity: .5; }
+  .seg { display: flex; gap: 8px; }
+  .seg button.active { background: #2f6b4f; color: #fff; border-color: #2f6b4f; }
+  #previewWrap { text-align: center; }
+  #menuCanvas { max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.12); background: #fff; }
+  .note { font-size: 12px; color: #666; line-height: 1.6; }
+  .count { font-size: 12px; color: #666; }
+  .ai-status { font-size: 12px; line-height: 1.6; margin-top: 8px; }
+  .ai-status.ok { color: #2f6b4f; }
+  .ai-status.err { color: #c00; }
+  .ai-status.busy { color: #1a73e8; }
+  .badge { display: inline-block; font-size: 11px; background: #e8f0fe; color: #1a73e8; border-radius: 6px; padding: 2px 6px; margin-left: 6px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>奶茶店菜单小工具 v2 <span class="badge">AI 版</span></h1>
+  <p>AI 写卖点 · AI 定价建议 · 改完点“下载菜单 PNG”即出图 · 手机上能直接用</p>
+</header>
+<main>
+  <section>
+    <h2>AI 设置 <span class="badge">DeepSeek deepseek-flash</span></h2>
+    <p class="note">本工具的 AI 功能由 DeepSeek 的 deepseek-flash 模型驱动：调用 DeepSeek 开放 API（api.deepseek.com），在应用内直接生成菜品卖点、定价建议与备注文案。API Key 只保存在你本机浏览器（localStorage），不上传到任何服务器。</p>
+    <label>DeepSeek API Key（没有就先去 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com</a> 建一个）</label>
+    <input id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
+    <div class="btns">
+      <button type="button" id="saveKey">保存 Key</button>
+      <button type="button" id="testKey">测试连接</button>
+    </div>
+    <p class="ai-status" id="aiStatus">未填 Key：AI 按钮不可用。Key 免费申请，按量计费，一次生成十几款卖点大约几分钱。</p>
+  </section>
+
+  <section>
+    <h2>1 · 店名与备注</h2>
+    <label>店名</label>
+    <input id="shopName" value="示例奶茶店">
+    <div class="row">
+      <div><label>中杯 / 大杯价差（元，0 = 不分大小杯）</label><input id="sizeDiff" type="number" value="3" min="0"></div>
+      <div><label>备注（如加料 +3 元）</label><input id="remark" value="加料 +3 元 · 可做热饮"></div>
+    </div>
+    <div class="btns">
+      <button type="button" class="ai" id="aiRemark">AI 生成备注文案</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · 菜品 <span class="count" id="itemCount"></span></h2>
+    <table>
+      <thead><tr><th style="width:20%">分类</th><th>品名</th><th style="width:14%">价格 ¥</th><th>卖点（AI 写）</th><th style="width:8%"></th></tr></thead>
+      <tbody id="itemsBody"></tbody>
+    </table>
+    <div class="btns">
+      <button type="button" id="addItem">+ 加一行</button>
+      <button type="button" id="loadDemo">恢复示例数据（12 款）</button>
+    </div>
+    <div class="btns">
+      <button type="button" class="ai" id="aiSelling">AI 写全部卖点</button>
+      <button type="button" class="ai" id="aiPrice">AI 定价建议</button>
+    </div>
+    <p class="note">卖点列由 AI 生成，一句话，不超过 12 个字，会印在菜单上；不想要某款的卖点，直接清空那格。示例菜品与价格是可改的示例数据，换成你店里的真实菜品即可出图。</p>
+    <p class="ai-status" id="aiWorkStatus"></p>
+  </section>
+
+  <section>
+    <h2>3 · 版式</h2>
+    <div class="seg">
+      <button type="button" id="layoutV" class="active">竖版海报（3:4）</button>
+      <button type="button" id="layoutH">横版店内贴（4:3）</button>
+    </div>
+    <p class="note">两种版式共用同一份数据，切换即重绘；8–12 款一页出完，超出 12 款会提示分两页，不要硬塞。</p>
+  </section>
+
+  <section id="previewWrap">
+    <h2 style="text-align:left">4 · 预览与出图</h2>
+    <canvas id="menuCanvas" width="900" height="1200"></canvas>
+    <p class="note" id="fitNote"></p>
+    <div class="btns">
+      <button type="button" class="primary" id="download">下载菜单 PNG</button>
+    </div>
+    <p class="note">AI 功能：DeepSeek deepseek-flash · api.deepseek.com · Key 仅存本机</p>
+  </section>
+</main>
+
+<script>
+const DEMO = [
+  ["经典奶茶", "珍珠奶茶", "12"], ["经典奶茶", "红豆奶茶", "13"],
+  ["经典奶茶", "布丁奶茶", "13"], ["经典奶茶", "椰果奶茶", "13"],
+  ["果茶", "杨枝甘露", "16"], ["果茶", "柠檬绿茶", "12"],
+  ["果茶", "百香果双响炮", "15"], ["果茶", "葡萄柚果茶", "15"],
+  ["奶盖", "芝士奶盖四季春", "17"], ["奶盖", "奥利奥奶盖可可", "18"],
+  ["奶盖", "芋泥波波奶茶", "16"], ["奶盖", "红糖珍珠鲜奶", "15"],
+];
+const AI_MODEL = "deepseek-flash";
+const AI_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
+let layout = "v";
+let items = DEMO.map(d => ({ cat: d[0], name: d[1], price: d[2], tag: "" }));
+
+/* ---------- AI 设置 ---------- */
+const apiKeyInput = document.getElementById("apiKey");
+const aiStatus = document.getElementById("aiStatus");
+const aiWorkStatus = document.getElementById("aiWorkStatus");
+apiKeyInput.value = localStorage.getItem("menuToolDeepSeekKey") || "";
+function setStatus(el, msg, cls) { el.textContent = msg; el.className = "ai-status" + (cls ? " " + cls : ""); }
+function getKey() { return (apiKeyInput.value || "").trim(); }
+function refreshAiState() {
+  const has = !!getKey();
+  ["aiSelling", "aiPrice", "aiRemark"].forEach(id => document.getElementById(id).disabled = !has);
+  if (has && !aiStatus.dataset.tested) setStatus(aiStatus, "Key 已填，点击“测试连接”验证后即可使用 AI 功能。", "");
+}
+document.getElementById("saveKey").onclick = () => {
+  localStorage.setItem("menuToolDeepSeekKey", getKey());
+  aiStatus.dataset.tested = "";
+  setStatus(aiStatus, getKey() ? "Key 已保存到本机浏览器。" : "Key 已清空。", getKey() ? "ok" : "");
+  refreshAiState();
+};
+async function callDeepSeek(messages) {
+  const key = getKey();
+  if (!key) throw new Error("请先填 DeepSeek API Key");
+  const res = await fetch(AI_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+    body: JSON.stringify({ model: AI_MODEL, messages, temperature: 0.7 })
+  });
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).error?.message || ""; } catch (e) {}
+    throw new Error("DeepSeek 返回 " + res.status + (detail ? "：" + detail : "（Key 可能不对，或余额不足）"));
+  }
+  const data = await res.json();
+  return (data.choices?.[0]?.message?.content || "").trim();
+}
+document.getElementById("testKey").onclick = async () => {
+  setStatus(aiStatus, "正在测试连接……", "busy");
+  try {
+    await callDeepSeek([{ role: "user", content: "只回一个字：好" }]);
+    aiStatus.dataset.tested = "1";
+    setStatus(aiStatus, "连接成功：DeepSeek " + AI_MODEL + " 可用，AI 按钮已启用。", "ok");
+  } catch (e) {
+    setStatus(aiStatus, "连接失败：" + e.message, "err");
+  }
+  refreshAiState();
+};
+
+/* ---------- AI 功能 ---------- */
+function setBusy(busy) {
+  ["aiSelling", "aiPrice", "aiRemark", "saveKey", "testKey"].forEach(id => document.getElementById(id).disabled = busy || (["aiSelling", "aiPrice", "aiRemark"].includes(id) && !getKey()));
+}
+document.getElementById("aiSelling").onclick = async () => {
+  setBusy(true); setStatus(aiWorkStatus, "AI 正在写卖点……", "busy");
+  try {
+    const list = items.map((it, i) => `${i + 1}. ${it.cat} / ${it.name} / ¥${it.price}`).join("\n");
+    const out = await callDeepSeek([
+      { role: "system", content: "你是奶茶店菜单文案。给每款饮品写一句卖点，不超过12个字，口语化，突出口感或原料，不许用“绝绝子”“yyds”等网络梗。只输出 JSON 数组，元素是字符串，顺序与输入一致，不要多余文字。" },
+      { role: "user", content: list }
+    ]);
+    const arr = JSON.parse(out.replace(/^```json|```$/g, "").trim());
+    if (!Array.isArray(arr) || arr.length !== items.length) throw new Error("AI 返回格式不对，请再点一次");
+    items.forEach((it, i) => it.tag = String(arr[i] || "").slice(0, 16));
+    renderTable();
+    setStatus(aiWorkStatus, "卖点已生成（DeepSeek " + AI_MODEL + "），不满意的直接改那格。", "ok");
+  } catch (e) { setStatus(aiWorkStatus, "写卖点失败：" + e.message, "err"); }
+  setBusy(false);
+};
+document.getElementById("aiPrice").onclick = async () => {
+  setBusy(true); setStatus(aiWorkStatus, "AI 正在看定价……", "busy");
+  try {
+    const list = items.map((it, i) => `${i + 1}. ${it.cat} / ${it.name} / 现价¥${it.price}`).join("\n");
+    const out = await callDeepSeek([
+      { role: "system", content: "你是奶茶店定价顾问。按 2026 年中国二三线城市奶茶店行情，给每款饮品一个建议价（整数元）。只输出 JSON 数组，元素是数字，顺序与输入一致，不要多余文字。" },
+      { role: "user", content: list }
+    ]);
+    const arr = JSON.parse(out.replace(/^```json|```$/g, "").trim());
+    if (!Array.isArray(arr) || arr.length !== items.length) throw new Error("AI 返回格式不对，请再点一次");
+    const sugg = arr.map((p, i) => `${items[i].name} ¥${items[i].price} → 建议 ¥${p}`).join("；");
+    setStatus(aiWorkStatus, "AI 定价建议（DeepSeek " + AI_MODEL + "，仅供参考，不自动改价）：" + sugg, "ok");
+  } catch (e) { setStatus(aiWorkStatus, "定价建议失败：" + e.message, "err"); }
+  setBusy(false);
+};
+document.getElementById("aiRemark").onclick = async () => {
+  setBusy(true); setStatus(aiStatus, "AI 正在写备注……", "busy");
+  try {
+    const shop = document.getElementById("shopName").value || "奶茶店";
+    const out = await callDeepSeek([
+      { role: "system", content: "你是奶茶店菜单文案。写一句备注，不超过20个字，说明加料、冷热、甜度等店规。只输出那一句话，不要多余文字。" },
+      { role: "user", content: "店名：" + shop + "；现有备注：" + (document.getElementById("remark").value || "无") }
+    ]);
+    document.getElementById("remark").value = out.replace(/[""]/g, "").slice(0, 30);
+    draw();
+    setStatus(aiStatus, "备注已生成（DeepSeek " + AI_MODEL + "）。", "ok");
+  } catch (e) { setStatus(aiStatus, "写备注失败：" + e.message, "err"); }
+  setBusy(false);
+};
+
+/* ---------- 菜品表 ---------- */
+const body = document.getElementById("itemsBody");
+function renderTable() {
+  body.innerHTML = "";
+  items.forEach((it, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      `<td><input value="${it.cat}" data-i="${i}" data-k="cat"></td>` +
+      `<td><input value="${it.name}" data-i="${i}" data-k="name"></td>` +
+      `<td><input type="number" min="0" value="${it.price}" data-i="${i}" data-k="price"></td>` +
+      `<td><input value="${it.tag || ""}" data-i="${i}" data-k="tag" placeholder="AI 写卖点"></td>` +
+      `<td><button type="button" class="del" data-del="${i}">×</button></td>`;
+    body.appendChild(tr);
+  });
+  document.getElementById("itemCount").textContent = `共 ${items.length} 款`;
+  draw();
+}
+body.addEventListener("input", e => {
+  const i = +e.target.dataset.i, k = e.target.dataset.k;
+  if (k) { items[i][k] = e.target.value; draw(); }
+});
+body.addEventListener("click", e => {
+  const d = e.target.dataset.del;
+  if (d !== undefined) { items.splice(+d, 1); renderTable(); }
+});
+document.getElementById("addItem").onclick = () => { items.push({ cat: "经典奶茶", name: "新品", price: "12", tag: "" }); renderTable(); };
+document.getElementById("loadDemo").onclick = () => { items = DEMO.map(d => ({ cat: d[0], name: d[1], price: d[2], tag: "" })); renderTable(); };
+["shopName", "sizeDiff", "remark"].forEach(id => document.getElementById(id).addEventListener("input", draw));
+
+function setLayout(l) {
+  layout = l;
+  document.getElementById("layoutV").classList.toggle("active", l === "v");
+  document.getElementById("layoutH").classList.toggle("active", l === "h");
+  draw();
+}
+document.getElementById("layoutV").onclick = () => setLayout("v");
+document.getElementById("layoutH").onclick = () => setLayout("h");
+
+/* ---------- 画布 ---------- */
+function draw() {
+  const c = document.getElementById("menuCanvas");
+  const ctx = c.getContext("2d");
+  const W = layout === "v" ? 900 : 1200, H = layout === "v" ? 1200 : 900;
+  c.width = W; c.height = H;
+  ctx.fillStyle = "#fffdf8"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#2f6b4f"; ctx.lineWidth = 4; ctx.strokeRect(24, 24, W - 48, H - 48);
+  ctx.fillStyle = "#2f6b4f";
+  ctx.font = "bold 64px sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(document.getElementById("shopName").value || "菜单", W / 2, 120);
+  ctx.font = "28px sans-serif"; ctx.fillStyle = "#666";
+  ctx.fillText("— M E N U —", W / 2, 165);
+  const diff = +document.getElementById("sizeDiff").value || 0;
+  const remark = document.getElementById("remark").value || "";
+  const cats = [...new Set(items.map(x => x.cat))];
+  const top = 210, bottom = H - (remark ? 110 : 70);
+  const usable = bottom - top;
+  const perCat = 44, perRow = layout === "v" ? 52 : 46, perTag = 30;
+  const rowH = it => perRow + (it.tag ? perTag : 0);
+  let need;
+  if (layout === "v") {
+    need = cats.length * (perCat + 8) + items.reduce((s, it) => s + rowH(it), 0);
+  } else {
+    const half = Math.ceil(cats.length / 2);
+    const colNeed = (cs) => cs.reduce((s, cat) => s + perCat + 8 + items.filter(i => i.cat === cat).reduce((a, it) => a + rowH(it), 0), 0);
+    need = Math.max(colNeed(cats.slice(0, half)), colNeed(cats.slice(half)));
+  }
+  const fit = need <= usable;
+  document.getElementById("fitNote").textContent =
+    fit ? `已放下 ${items.length} 款，一页出完，无截断。` :
+          `放不下了：需要约 ${need}px，版面只有 ${usable}px，请减到 12 款以内或分两页。`;
+  ctx.textAlign = "left";
+  let y = top;
+  const colW = layout === "v" ? W - 160 : (W - 160) / 2;
+  const drawCat = (cat, x, yy) => { ctx.fillStyle = "#2f6b4f"; ctx.font = "bold 32px sans-serif"; ctx.fillText("◆ " + cat, x, yy); return yy + perCat; };
+  const drawRow = (it, x, yy, w) => {
+    ctx.fillStyle = "#333"; ctx.font = "30px sans-serif";
+    ctx.fillText(it.name, x, yy);
+    const p = diff ? `¥${it.price} / ¥${+it.price + diff}` : `¥${it.price}`;
+    ctx.textAlign = "right"; ctx.fillStyle = "#2f6b4f"; ctx.font = "bold 30px sans-serif";
+    ctx.fillText(p, x + w, yy); ctx.textAlign = "left";
+    let ny = yy + perRow;
+    if (it.tag) {
+      ctx.fillStyle = "#999"; ctx.font = "24px sans-serif";
+      ctx.fillText(it.tag, x, yy + perTag);
+    }
+    ctx.strokeStyle = "#e8e0d0"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, ny - 8); ctx.lineTo(x + w, ny - 8); ctx.stroke();
+    return ny;
+  };
+  if (layout === "v") {
+    cats.forEach(cat => { y = drawCat(cat, 80, y); items.filter(i => i.cat === cat).forEach(it => { y = drawRow(it, 80, y, W - 160); }); y += 8; });
+  } else {
+    const half = Math.ceil(cats.length / 2);
+    let colY = top;
+    cats.forEach((cat, idx) => {
+      const x = idx < half ? 80 : 80 + colW + 40;
+      if (idx === half) colY = top;
+      colY = drawCat(cat, x, colY);
+      items.filter(i => i.cat === cat).forEach(it => { colY = drawRow(it, x, colY, colW); });
+      colY += 8;
+    });
+  }
+  if (remark) {
+    ctx.fillStyle = "#666"; ctx.font = "26px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(remark, W / 2, H - 60);
+  }
+}
+
+document.getElementById("download").onclick = () => {
+  const c = document.getElementById("menuCanvas");
+  const a = document.createElement("a");
+  a.download = "menu-" + (layout === "v" ? "vertical" : "horizontal") + ".png";
+  a.href = c.toDataURL("image/png");
+  a.click();
+};
+refreshAiState();
+renderTable();
+</script>
+</body>
+</html>
